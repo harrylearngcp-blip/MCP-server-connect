@@ -85,6 +85,11 @@ export const productModel = {
         (p.description && p.description.toLowerCase().includes(searchLower))
       );
     }
+    if (filters.inStock === 'true') {
+      result = result.filter(p => p.stock > 0);
+    } else if (filters.inStock === 'false') {
+      result = result.filter(p => p.stock === 0);
+    }
 
     return createResponse(true, result);
   },

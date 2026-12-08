@@ -12,6 +12,7 @@ export const productController = {
         status: req.query.status,
         minPrice: req.query.minPrice ? parseFloat(req.query.minPrice) : undefined,
         maxPrice: req.query.maxPrice ? parseFloat(req.query.maxPrice) : undefined,
+        inStock: req.query.inStock,
         search: req.query.search
       };
 
