@@ -20,6 +20,7 @@
     "uuid": "^8.3.2"
   },
   "devDependencies": {
+    "@redocly/cli": "^1.0.0",
     "supertest": "^4.0.2"
   }
 }

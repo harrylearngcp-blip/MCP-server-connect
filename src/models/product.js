@@ -86,6 +86,19 @@ function getActiveProducts() {
 }
 
 export const productModel = {
+  /**
+   * Retrieves all non-archived products with optional filtering.
+   * @param {Object} [filters={}] - Query filters for narrowing results
+   * @param {string} [filters.category] - Filter by category (electronics, clothing, food, books, other)
+   * @param {string} [filters.status] - Filter by status (active, inactive, discontinued)
+   * @param {number} [filters.minPrice] - Minimum price (inclusive)
+   * @param {number} [filters.maxPrice] - Maximum price (inclusive)
+   * @param {string} [filters.inStock] - 'true' for stock > 0, 'false' for stock === 0
+   * @param {string} [filters.search] - Case-insensitive substring match on name, SKU, or description
+   * @returns {{success: true, data: Product[]} | {success: false, data: null, error: string}} Response envelope with filtered products (archivedAt stripped)
+   * @throws Never throws; returns error envelope for invalid filter values
+   * @note Only non-archived products are returned (soft-archive excludes from all finders)
+   */
   findAll(filters = {}) {
     let result = getActiveProducts();
 
@@ -118,6 +131,13 @@ export const productModel = {
     return createResponse(true, sanitizeProducts(result));
   },
 
+  /**
+   * Retrieves a single non-archived product by UUID.
+   * @param {string} id - Product UUID (v4)
+   * @returns {{success: true, data: Product} | {success: false, data: null, error: 'Product not found'}} Response envelope with product (archivedAt stripped)
+   * @throws Never throws; returns error envelope if not found or archived
+   * @note Returns 404-equivalent error for both unknown IDs and soft-archived products (prevents SKU enumeration)
+   */
   findById(id) {
     const product = productsById.get(id);
     if (!product || isArchived(product)) {
@@ -126,6 +146,13 @@ export const productModel = {
     return createResponse(true, sanitizeProduct(product));
   },
 
+  /**
+   * Retrieves a single non-archived product by SKU.
+   * @param {string} sku - Product SKU (case-sensitive, trimmed)
+   * @returns {{success: true, data: Product} | {success: false, data: null, error: 'Product not found'}} Response envelope with product (archivedAt stripped)
+   * @throws Never throws; returns error envelope if not found or archived
+   * @note Returns generic 'Product not found' error for both unknown SKUs and soft-archived products (prevents SKU enumeration)
+   */
   findBySku(sku) {
     const product = productsBySku.get(sku);
     if (!product || isArchived(product)) {
@@ -134,6 +161,21 @@ export const productModel = {
     return createResponse(true, sanitizeProduct(product));
   },
 
+  /**
+   * Creates a new product with auto-generated UUID and timestamps.
+   * @param {Object} data - Product creation data
+   * @param {string} data.name - Product name (required, non-empty, trimmed)
+   * @param {string} data.sku - Stock Keeping Unit (required, non-empty, trimmed, unique)
+   * @param {string} [data.description=''] - Product description (optional, trimmed)
+   * @param {string} [data.category='other'] - Category (electronics, clothing, food, books, other)
+   * @param {number} data.price - Price > 0 with up to 2 decimal places (required)
+   * @param {number} [data.stock=0] - Stock quantity (non-negative integer)
+   * @param {string} [data.status='active'] - Status (active, inactive, discontinued)
+   * @returns {{success: true, data: Product} | {success: false, data: null, error: string}} Response envelope with created product (archivedAt stripped)
+   * @throws Never throws; returns error envelope for validation failures or duplicate SKU
+   * @note SKU uniqueness enforced across all products (active and archived); duplicate returns generic 'Invalid product data'
+   * @note New products start with archivedAt: null and status: 'active'
+   */
   create(data) {
     const validationErrors = validateProduct(data);
     if (validationErrors.length > 0) {
@@ -163,6 +205,23 @@ export const productModel = {
     return createResponse(true, sanitizeProduct(product));
   },
 
+  /**
+   * Partially updates a product by ID (PATCH semantics).
+   * @param {string} id - Product UUID (v4)
+   * @param {Object} patch - Fields to update (at least one required)
+   * @param {string} [patch.name] - Product name (non-empty, trimmed)
+   * @param {string} [patch.sku] - SKU (non-empty, trimmed, unique across all products)
+   * @param {string} [patch.description] - Description (trimmed)
+   * @param {string} [patch.category] - Category (electronics, clothing, food, books, other)
+   * @param {number} [patch.price] - Price > 0 with up to 2 decimal places
+   * @param {number} [patch.stock] - Stock (non-negative integer)
+   * @param {string} [patch.status] - Status (active, inactive, discontinued)
+   * @returns {{success: true, data: Product} | {success: false, data: null, error: string}} Response envelope with updated product (archivedAt stripped)
+   * @throws Never throws; returns error envelope if not found, archived, validation fails, or SKU conflict
+   * @note ID and createdAt are immutable (ignored if provided in patch)
+   * @note SKU change updates both indexes atomically; duplicate SKU returns generic 'Invalid product data'
+   * @note Archived products cannot be updated (returns 'Product not found')
+   */
   update(id, patch) {
     const product = productsById.get(id);
     if (!product || isArchived(product)) {
@@ -200,6 +259,14 @@ export const productModel = {
     return createResponse(true, sanitizeProduct(updatedProduct));
   },
 
+  /**
+   * Soft-archives a product by setting archivedAt timestamp (does not remove record).
+   * @param {string} id - Product UUID (v4)
+   * @returns {{success: true, data: {message: string}} | {success: false, data: null, error: 'Product not found'}} Response envelope with archive confirmation
+   * @throws Never throws; returns error envelope if not found or already archived
+   * @note Archived products are excluded from findAll, findById, and findBySku
+   * @note Record preserved for potential restore; SKU remains reserved
+   */
   delete(id) {
     const product = productsById.get(id);
     if (!product || isArchived(product)) {
@@ -210,6 +277,14 @@ export const productModel = {
     return createResponse(true, { message: 'Product archived successfully' });
   },
 
+  /**
+   * Restores a soft-archived product by clearing archivedAt timestamp.
+   * @param {string} id - Product UUID (v4)
+   * @returns {{success: true, data: Product} | {success: false, data: null, error: string}} Response envelope with restored product (archivedAt stripped)
+   * @throws Never throws; returns error envelope if not found or not archived
+   * @note Restored product immediately reappears in findAll, findById, and findBySku
+   * @note Returns 'Product is not archived' if product exists but archivedAt is null
+   */
   restore(id) {
     const product = productsById.get(id);
     if (!product) {
