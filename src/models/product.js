@@ -61,9 +61,13 @@ function createResponse(success, data = null, error = null) {
   return { success, data, error };
 }
 
+function isArchived(product) {
+  return product.archivedAt !== null && product.archivedAt !== undefined;
+}
+
 export const productModel = {
   findAll(filters = {}) {
-    let result = Array.from(products.values());
+    let result = Array.from(products.values()).filter(p => !isArchived(p));
 
     if (filters.category) {
       result = result.filter(p => p.category === filters.category);
@@ -85,13 +89,18 @@ export const productModel = {
         (p.description && p.description.toLowerCase().includes(searchLower))
       );
     }
+    if (filters.inStock === 'true') {
+      result = result.filter(p => p.stock > 0);
+    } else if (filters.inStock === 'false') {
+      result = result.filter(p => p.stock === 0);
+    }
 
     return createResponse(true, result);
   },
 
   findById(id) {
     const product = products.get(id);
-    if (!product) {
+    if (!product || isArchived(product)) {
       return createResponse(false, null, 'Product not found');
     }
     return createResponse(true, product);
@@ -99,7 +108,7 @@ export const productModel = {
 
   findBySku(sku) {
     for (const product of products.values()) {
-      if (product.sku === sku) {
+      if (product.sku === sku && !isArchived(product)) {
         return createResponse(true, product);
       }
     }
@@ -126,7 +135,8 @@ export const productModel = {
       price: data.price,
       stock: data.stock || 0,
       status: data.status || 'active',
-      createdAt: new Date()
+      createdAt: new Date(),
+      archivedAt: null
     };
 
     products.set(product.id, product);
@@ -135,7 +145,7 @@ export const productModel = {
 
   update(id, patch) {
     const product = products.get(id);
-    if (!product) {
+    if (!product || isArchived(product)) {
       return createResponse(false, null, 'Product not found');
     }
 
@@ -167,10 +177,25 @@ export const productModel = {
   },
 
   delete(id) {
-    if (!products.has(id)) {
+    const product = products.get(id);
+    if (!product || isArchived(product)) {
       return createResponse(false, null, 'Product not found');
     }
-    products.delete(id);
-    return createResponse(true, { message: 'Product deleted successfully' });
+    product.archivedAt = new Date();
+    products.set(id, product);
+    return createResponse(true, { message: 'Product archived successfully' });
+  },
+
+  restore(id) {
+    const product = products.get(id);
+    if (!product) {
+      return createResponse(false, null, 'Product not found');
+    }
+    if (!isArchived(product)) {
+      return createResponse(false, null, 'Product is not archived');
+    }
+    product.archivedAt = null;
+    products.set(id, product);
+    return createResponse(true, product);
   }
 };
