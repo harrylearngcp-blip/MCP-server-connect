@@ -23,7 +23,7 @@ const p2 = productModel.create({
 productModel.delete(p2.data.id);
 const restored = productModel.restore(p2.data.id);
 assert.strictEqual(restored.success, true);
-assert.strictEqual(restored.data.archivedAt, null);
+assert.strictEqual('archivedAt' in restored.data, false);
 
 const all2 = productModel.findAll({});
 assert.strictEqual(all2.data.length, 1);

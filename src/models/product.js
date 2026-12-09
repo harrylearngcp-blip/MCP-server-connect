@@ -3,7 +3,8 @@ import { v4 as uuidv4 } from 'uuid';
 const VALID_CATEGORIES = ['electronics', 'clothing', 'food', 'books', 'other'];
 const VALID_STATUSES = ['active', 'inactive', 'discontinued'];
 
-const products = new Map();
+const productsById = new Map();
+const productsBySku = new Map();
 
 function validateProduct(data, isUpdate = false) {
   const errors = [];
@@ -65,9 +66,28 @@ function isArchived(product) {
   return product.archivedAt !== null && product.archivedAt !== undefined;
 }
 
+function sanitizeProduct(product) {
+  const { archivedAt, ...publicProduct } = product;
+  return publicProduct;
+}
+
+function sanitizeProducts(products) {
+  return products.map(sanitizeProduct);
+}
+
+function getActiveProducts() {
+  const result = [];
+  for (const product of productsById.values()) {
+    if (!isArchived(product)) {
+      result.push(product);
+    }
+  }
+  return result;
+}
+
 export const productModel = {
   findAll(filters = {}) {
-    let result = Array.from(products.values()).filter(p => !isArchived(p));
+    let result = getActiveProducts();
 
     if (filters.category) {
       result = result.filter(p => p.category === filters.category);
@@ -95,24 +115,23 @@ export const productModel = {
       result = result.filter(p => p.stock === 0);
     }
 
-    return createResponse(true, result);
+    return createResponse(true, sanitizeProducts(result));
   },
 
   findById(id) {
-    const product = products.get(id);
+    const product = productsById.get(id);
     if (!product || isArchived(product)) {
       return createResponse(false, null, 'Product not found');
     }
-    return createResponse(true, product);
+    return createResponse(true, sanitizeProduct(product));
   },
 
   findBySku(sku) {
-    for (const product of products.values()) {
-      if (product.sku === sku && !isArchived(product)) {
-        return createResponse(true, product);
-      }
+    const product = productsBySku.get(sku);
+    if (!product || isArchived(product)) {
+      return createResponse(false, null, 'Product not found');
     }
-    return createResponse(false, null, 'Product not found');
+    return createResponse(true, sanitizeProduct(product));
   },
 
   create(data) {
@@ -121,15 +140,15 @@ export const productModel = {
       return createResponse(false, null, validationErrors.join('; '));
     }
 
-    const existingSku = this.findBySku(data.sku);
-    if (existingSku.success) {
-      return createResponse(false, null, 'SKU already exists');
+    const normalizedSku = data.sku.trim();
+    if (productsBySku.has(normalizedSku)) {
+      return createResponse(false, null, 'Invalid product data');
     }
 
     const product = {
       id: uuidv4(),
       name: data.name.trim(),
-      sku: data.sku.trim(),
+      sku: normalizedSku,
       description: (data.description && data.description.trim()) || '',
       category: data.category || 'other',
       price: data.price,
@@ -139,12 +158,13 @@ export const productModel = {
       archivedAt: null
     };
 
-    products.set(product.id, product);
-    return createResponse(true, product);
+    productsById.set(product.id, product);
+    productsBySku.set(product.sku, product);
+    return createResponse(true, sanitizeProduct(product));
   },
 
   update(id, patch) {
-    const product = products.get(id);
+    const product = productsById.get(id);
     if (!product || isArchived(product)) {
       return createResponse(false, null, 'Product not found');
     }
@@ -154,40 +174,44 @@ export const productModel = {
       return createResponse(false, null, validationErrors.join('; '));
     }
 
-    if (patch.sku && patch.sku !== product.sku) {
-      const existingSku = this.findBySku(patch.sku);
-      if (existingSku.success) {
-        return createResponse(false, null, 'SKU already exists');
+    const allowedFields = ['name', 'sku', 'description', 'category', 'price', 'stock', 'status'];
+
+    let newSku = product.sku;
+    if (patch.sku !== undefined) {
+      newSku = patch.sku.trim();
+      if (newSku !== product.sku && productsBySku.has(newSku)) {
+        return createResponse(false, null, 'Invalid product data');
       }
     }
 
-    const updatedProduct = {
-      ...product,
-      name: (patch.name !== undefined ? patch.name.trim() : product.name),
-      sku: (patch.sku !== undefined ? patch.sku.trim() : product.sku),
-      description: patch.description !== undefined ? patch.description.trim() : product.description,
-      category: patch.category !== undefined ? patch.category : product.category,
-      price: patch.price !== undefined ? patch.price : product.price,
-      stock: patch.stock !== undefined ? patch.stock : product.stock,
-      status: patch.status !== undefined ? patch.status : product.status
-    };
+    const updatedProduct = { ...product };
+    for (const key of allowedFields) {
+      if (patch[key] !== undefined) {
+        updatedProduct[key] = typeof patch[key] === 'string' ? patch[key].trim() : patch[key];
+      }
+    }
 
-    products.set(id, updatedProduct);
-    return createResponse(true, updatedProduct);
+    if (newSku !== product.sku) {
+      productsBySku.delete(product.sku);
+      productsBySku.set(newSku, updatedProduct);
+    }
+
+    productsById.set(id, updatedProduct);
+    return createResponse(true, sanitizeProduct(updatedProduct));
   },
 
   delete(id) {
-    const product = products.get(id);
+    const product = productsById.get(id);
     if (!product || isArchived(product)) {
       return createResponse(false, null, 'Product not found');
     }
     product.archivedAt = new Date();
-    products.set(id, product);
+    productsById.set(id, product);
     return createResponse(true, { message: 'Product archived successfully' });
   },
 
   restore(id) {
-    const product = products.get(id);
+    const product = productsById.get(id);
     if (!product) {
       return createResponse(false, null, 'Product not found');
     }
@@ -195,7 +219,7 @@ export const productModel = {
       return createResponse(false, null, 'Product is not archived');
     }
     product.archivedAt = null;
-    products.set(id, product);
-    return createResponse(true, product);
+    productsById.set(id, product);
+    return createResponse(true, sanitizeProduct(product));
   }
 };
