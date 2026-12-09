@@ -223,3 +223,5 @@ export const productModel = {
     return createResponse(true, sanitizeProduct(product));
   }
 };
+
+export { productsById, productsBySku };

@@ -90,6 +90,12 @@ export const validateUpdate = [
   body('status')
     .optional()
     .isIn(VALID_STATUSES).withMessage(`status must be one of: ${VALID_STATUSES.join(', ')}`),
+  body().custom(value => {
+    if (!value || Object.keys(value).length === 0) {
+      throw new Error('at least one field must be provided for update');
+    }
+    return true;
+  }),
   handleValidationErrors
 ];
 
