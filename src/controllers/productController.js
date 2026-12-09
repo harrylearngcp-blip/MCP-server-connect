@@ -63,10 +63,22 @@ const deleteProduct = async (req, res) => {
   }
 };
 
+const restore = async (req, res) => {
+  const { id } = req.params;
+  const result = productModel.restore(id);
+  if (result.success) {
+    res.json(createResponse(true, result.data));
+  } else {
+    const statusCode = result.error === 'Product not found' ? 404 : 400;
+    res.status(statusCode).json(createResponse(false, null, result.error));
+  }
+};
+
 export const productController = {
   getAll: catchAsync(getAll),
   getById: catchAsync(getById),
   create: catchAsync(create),
   update: catchAsync(update),
-  delete: catchAsync(deleteProduct)
+  delete: catchAsync(deleteProduct),
+  restore: catchAsync(restore)
 };
